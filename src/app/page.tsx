@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ArrowRight, FileCode2, Shuffle } from 'lucide-react';
+import { ArrowRight, Check, FileCode2, LockKeyhole, Shuffle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 function randomName() {
   return 'pad-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -28,37 +29,58 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#101112] text-[#fafafa]">
-      <header className="border-b border-white/10">
-        <div className="mx-auto flex max-w-4xl items-center gap-3 px-6 py-5 font-semibold">
-          <FileCode2 aria-hidden="true" className="text-[#ff777b]" /> Codedpad
+    <div className="codedpad-home">
+      <header className="home-header">
+        <div className="home-header-inner">
+          <Link className="brand" href="/" aria-label="Codedpad home">
+            <span className="brand-mark" aria-hidden="true"><FileCode2 size={17} /></span>
+            <span>Codedpad</span>
+          </Link>
+          <div className="header-note"><LockKeyhole size={14} aria-hidden="true" /> Private by design</div>
         </div>
       </header>
-      <main className="mx-auto max-w-4xl px-6 pb-16 pt-16 sm:pt-24">
-        <h1 className="max-w-xl text-4xl font-semibold leading-tight tracking-tight sm:text-6xl">A scratchpad for code and notes.</h1>
-        <p className="mt-5 max-w-lg leading-relaxed text-zinc-300">Open a pad by name, or start with a fresh one. Set a password when you’re ready to save.</p>
-        <form className="mt-10 max-w-2xl rounded-2xl border border-white/15 bg-[#191a1c] p-5 sm:p-7"
+      <main className="home-main">
+        <section className="hero-grid">
+          <div className="hero-copy">
+            <p className="hero-kicker"><span className="signal-dot" aria-hidden="true" /> Your private workspace</p>
+            <h1>Think clearly.<br /><span>Keep it yours.</span></h1>
+            <p className="hero-lede">A fast, encrypted pad for code, notes and the ideas you are not ready to share.</p>
+            <form className="pad-launcher"
           onSubmit={event => {
             event.preventDefault();
             router.push('/' + slug.toLowerCase());
           }}>
-          <label htmlFor="pad-name" className="block text-sm font-semibold">Pad name</label>
-          <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-            <div className="flex min-w-0 flex-1 items-center rounded-lg border border-zinc-600 bg-[#101112] focus-within:border-zinc-200">
-              <input id="pad-name" className="min-w-0 flex-1 bg-transparent px-3 py-3 font-mono text-sm" required minLength={2} maxLength={64} pattern="[a-zA-Z0-9_\-]+" title="Use 2–64 letters, numbers, hyphens or underscores." aria-describedby="pad-hint" autoCapitalize="none" autoComplete="off" spellCheck={false} value={slug} onChange={event => setSlug(event.target.value)} />
-              <button type="button" aria-label="Generate a random pad name" title="Generate a random pad name" className="p-3 text-zinc-300 hover:text-white" onClick={() => setSlug(randomName())}><Shuffle size={18} /></button>
-            </div>
-            <button className="flex items-center justify-center gap-3 rounded-lg bg-white px-5 py-3 text-sm font-semibold text-black hover:bg-zinc-200">Open pad <ArrowRight size={16} /></button>
+              <label htmlFor="pad-name">Open a pad</label>
+              <div className="launcher-row">
+                <div className="slug-input">
+                  <span aria-hidden="true">/</span>
+                  <input id="pad-name" required minLength={2} maxLength={64} pattern="[a-zA-Z0-9_\-]+" title="Use 2–64 letters, numbers, hyphens or underscores." aria-describedby="pad-hint" autoCapitalize="none" autoComplete="off" spellCheck={false} value={slug} onChange={event => setSlug(event.target.value)} />
+                  <button type="button" aria-label="Generate a random pad name" title="Generate a random pad name" onClick={() => setSlug(randomName())}><Shuffle size={16} /></button>
+                </div>
+                <button className="launch-button">Enter pad <ArrowRight size={16} aria-hidden="true" /></button>
+              </div>
+              <p id="pad-hint">2–64 letters, numbers, hyphens or underscores</p>
+            </form>
+            <div className="hero-proof"><Check size={14} aria-hidden="true" /> Encrypted in your browser before it leaves</div>
           </div>
-          <p id="pad-hint" className="mt-3 text-sm leading-relaxed text-zinc-400">Use 2–64 letters, numbers, hyphens or underscores. Keep this name to return to your pad.</p>
-        </form>
-        <div className="mt-12 grid max-w-2xl gap-6 border-t border-white/10 pt-6 text-sm leading-relaxed sm:grid-cols-2">
-          <section><h2 className="font-semibold">Password protection</h2><p className="mt-1 text-zinc-400">Saved notes are encrypted in your browser. Keep your password somewhere safe.</p></section>
-          <section><h2 className="font-semibold">Sharing and expiry</h2><p className="mt-1 text-zinc-400">Share the pad link or QR code. Choose when the pad expires in settings.</p></section>
-        </div>
+          <div className="hero-visual" aria-label="A preview of a Codedpad workspace">
+            <div className="visual-topline"><span>codedpad / ideas</span><span className="visual-live"><i aria-hidden="true" /> ready</span></div>
+            <div className="visual-body">
+              <div className="visual-sidebar"><span className="sidebar-active">01&nbsp; scratch.md</span><span>02&nbsp; api-notes.ts</span><span>03&nbsp; later.txt</span></div>
+              <div className="visual-editor"><div className="code-line"><b>01</b><span className="code-muted"># </span><span className="code-bright">Things worth keeping</span></div><div className="code-line"><b>02</b></div><div className="code-line"><b>03</b><span className="code-muted">- </span><span>ship the small version</span></div><div className="code-line"><b>04</b><span className="code-muted">- </span><span>ask better questions</span></div><div className="code-line"><b>05</b><span className="code-muted">- </span><span className="code-accent">keep the source close</span></div><div className="code-line"><b>06</b></div><span className="cursor" aria-hidden="true" /></div>
+            </div>
+            <div className="visual-footer"><span>markdown</span><span>saved locally</span><span>line 05, col 22</span></div>
+            </div>
+        </section>
+        <section className="home-notes" aria-label="Codedpad features">
+          <div><span className="feature-index">01</span><h2>Start anywhere</h2><p>Choose a name and you have a quiet place to think.</p></div>
+          <div><span className="feature-index">02</span><h2>Stay in control</h2><p>Your password unlocks the pad. The server never sees your notes.</p></div>
+          <div><span className="feature-index">03</span><h2>Leave a trace</h2><p>Share a link when it is ready, or let a pad disappear on its own.</p></div>
+        </section>
       </main>
-      <footer className="mx-auto max-w-4xl px-6 pb-8 text-sm text-zinc-400">
-        <button type="button" className="underline underline-offset-4 hover:text-white" onClick={clearLocalData}>Clear local Codedpad data</button>
+      <footer className="home-footer">
+        <span>Made for the unfinished thought</span>
+        <button type="button" onClick={clearLocalData}>Clear local data</button>
         <p role="status">{resetStatus}</p>
       </footer>
     </div>

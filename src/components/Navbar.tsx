@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import {
+  FileCode2,
   Lock,
   Unlock,
   Save,
@@ -84,9 +85,9 @@ export default function Navbar({
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
 
   return (
-    <header className="h-14 border-b border-[#242428] bg-black/90 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between gap-2 select-none z-30 shrink-0 font-sans relative">
+    <header className="workbench-header">
       {/* Brand & Pad Name */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+      <div className="workbench-identity">
         <Link
           href="/"
           onClick={event => {
@@ -95,11 +96,11 @@ export default function Navbar({
               onLogout();
             }
           }}
-          className="flex items-center gap-1.5 text-white font-headline font-bold text-sm tracking-wider hover:opacity-85 transition shrink-0"
+          className="workbench-brand"
           title="Return to Home"
         >
-          <span className="w-2.5 h-2.5 rounded-full bg-[#d71921] led-diode-pulse inline-block" />
-          <span className="font-headline hidden sm:inline">CODEDPAD</span>
+          <FileCode2 size={19} aria-hidden="true" />
+          <span className="hidden sm:inline">Codedpad</span>
         </Link>
 
         {/* Highlighted Pad Name Pill */}
@@ -139,22 +140,22 @@ export default function Navbar({
 
       {/* Center: Tabs list (only visible when unlocked) */}
       {isUnlocked && (
-        <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar mx-1 sm:mx-2 min-w-0">
-          {tabs.map((tab) => {
+        <div className="workbench-files">
+          <span className="workbench-files-label">Files</span>{tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             const isEditing = editingTabId === tab.id;
 
             return (
               <div
                 key={tab.id}
-                className={`group flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-mono cursor-pointer transition shrink-0 border select-none ${
+                className={`group workbench-file ${
                   isActive
-                    ? 'bg-[#18181b] text-white border-[#d71921] shadow-xs'
-                    : 'bg-black/50 text-[#71717a] hover:text-[#e4e4e7] hover:bg-[#131315] border-[#242428]'
+                    ? 'workbench-file-active'
+                    : ''
                 }`}
                 title="Click to switch, double-click to rename"
               >
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-[#d71921]' : 'bg-[#38383e]'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-[#d71921]' : 'bg-[#38383e]'}`} aria-hidden="true" />
 
                 {isEditing ? (
                   <input
@@ -190,7 +191,7 @@ export default function Navbar({
                   </button>
                 )}
 
-                <span className="text-[10px] text-[#71717a] uppercase font-mono shrink-0 hidden xs:inline">
+                <span className="text-[10px] text-[#71717a] font-mono shrink-0 hidden xs:inline">
                   {tab.language.slice(0, 3)}
                 </span>
 
@@ -238,7 +239,7 @@ export default function Navbar({
       )}
 
       {/* Right Controls */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="workbench-actions">
         {isUnlocked && (
           <>
             {/* Primary Action: Save Button (Always visible on all screens) */}
@@ -386,7 +387,7 @@ export default function Navbar({
             className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="absolute right-3 top-14 mt-1 w-64 bg-[#0e0e10] border border-[#242428] rounded-2xl shadow-2xl p-2 z-50 text-xs font-mono animate-fade-in space-y-1">
+          <div className="workbench-menu absolute right-3 top-14 mt-1 w-64 bg-[#0e0e10] border border-[#242428] rounded-2xl shadow-2xl p-2 z-50 text-xs font-mono animate-fade-in space-y-1">
             {/* Header / Pad Status */}
             <div className="px-3 py-2 border-b border-[#242428] text-[11px] text-[#71717a] flex items-center justify-between">
               <span className="truncate max-w-[140px] font-bold text-white">Pad: {slug}</span>

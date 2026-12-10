@@ -599,7 +599,7 @@ function PadSession({ slug }: { slug: string }) {
 
   return (
     <div
-      className={`h-[100dvh] min-h-[100dvh] w-full flex flex-col overflow-hidden font-sans transition-colors ${
+      className={`workbench h-[100dvh] min-h-[100dvh] w-full flex flex-col overflow-hidden font-sans transition-colors ${
         isDark ? 'dark bg-[#121214] text-[#f8fafc]' : 'bg-neutral-50 text-[#0f172a]'
       }`}
     >
@@ -675,7 +675,7 @@ function PadSession({ slug }: { slug: string }) {
       )}
 
       {/* Main Workspace Area */}
-      <div className="flex-1 flex overflow-hidden relative">
+      <main className="workbench-main flex-1 flex overflow-hidden relative" aria-label="Pad workspace">
         {loading ? (
           <div className="flex-1 flex items-center justify-center bg-[#0e0e10]">
             <div className="flex flex-col items-center gap-3">
@@ -694,7 +694,7 @@ function PadSession({ slug }: { slug: string }) {
             <div className="w-14 h-14 rounded-2xl bg-[#18181b] border border-[#242428] flex items-center justify-center text-[#d71921] mb-4 shadow-xl">
               <Lock className="w-6 h-6" />
             </div>
-            <h1 className="text-xl font-headline font-bold text-white">This Pad is Locked</h1>
+            <h1 className="text-3xl font-medium">This pad is locked</h1>
             <p className="mt-1.5 text-xs text-[#a1a1aa] max-w-sm font-sans">
               The notes for <span className="font-mono font-bold text-white px-2 py-0.5 bg-[#18181b] rounded border border-[#242428]">{slug}</span> are password protected.
             </p>
@@ -708,7 +708,7 @@ function PadSession({ slug }: { slug: string }) {
           </div>
         ) : (
           /* Unlocked Workspace: Editor and Split Preview */
-          <div className="flex-1 flex flex-col md:flex-row overflow-hidden relative min-h-0 min-w-0">
+          <div className="workbench-sheet flex-1 flex flex-col md:flex-row overflow-hidden relative min-h-0 min-w-0">
             {/* CodeMirror Editor Pane */}
             <div
               className={`flex flex-col min-w-0 min-h-0 ${
@@ -717,14 +717,14 @@ function PadSession({ slug }: { slug: string }) {
                   : 'h-full w-full'
               }`}
             >
-              <CodeEditor
+              <div className="workbench-document"><h1>{activeTab?.title}</h1><span>{hasUnsavedChanges ? "Unsaved changes" : password ? "Encrypted pad" : "Local draft"}</span></div>
+              <div className="flex-1 min-h-0"><CodeEditor
                 key={activeTab?.id}
                 value={activeTab?.content || ''}
                 onChange={handleContentChange}
                 language={activeTab?.language || 'text'}
                 isDark={isDark}
-                onCursorChange={handleCursorChange}
-              />
+                onCursorChange={handleCursorChange} /> </div>
             </div>
 
             {/* Live Markdown Split Preview */}
@@ -735,14 +735,14 @@ function PadSession({ slug }: { slug: string }) {
             )}
           </div>
         )}
-      </div>
+      </main>
 
       {saveError && <div role="alert" className="flex items-center justify-between gap-3 bg-amber-100 px-4 py-2 text-sm text-amber-950">
         <span>{saveError}</span>
         {isUnlocked && !consumed && !isDecoyActive && <button className="underline font-semibold" onClick={() => handleSave(false)}>Retry save</button>}
       </div>}
       {/* Status Bar Footer */}
-      <footer className="h-7 border-t border-[#242428] bg-black px-3 sm:px-4 flex items-center justify-between text-[11px] font-mono text-[#71717a] select-none shrink-0 overflow-hidden">
+      <footer className="workbench-status h-10 border-t border-[#242428] bg-black px-3 sm:px-4 flex items-center justify-between text-[11px] font-mono text-[#71717a] select-none shrink-0 overflow-hidden">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 truncate">
           <span className="flex items-center gap-1.5 text-white font-medium shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-[#d71921]" />

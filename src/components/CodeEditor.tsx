@@ -170,6 +170,7 @@ export default function CodeEditor({
       }`}
     >
       <CodeMirror
+        placeholder="Start typing a note or paste a snippet…"
         value={value}
         height="100%"
         theme={isDark ? 'dark' : 'light'}
