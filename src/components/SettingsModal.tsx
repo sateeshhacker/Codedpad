@@ -1,5 +1,6 @@
 'use client';
 
+import ModalFrame from './ModalFrame';
 import React from 'react';
 import { Settings, X } from 'lucide-react';
 
@@ -7,6 +8,7 @@ interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   expiresInMinutes: number | null;
+  expiresAt?: number | null;
   onExpiresChange: (minutes: number | null) => void;
   burnAfterRead: boolean;
   onBurnAfterReadChange: (val: boolean) => void;
@@ -32,6 +34,7 @@ export default function SettingsModal({
   isOpen,
   onClose,
   expiresInMinutes,
+  expiresAt,
   onExpiresChange,
   burnAfterRead,
   onBurnAfterReadChange,
@@ -45,10 +48,11 @@ export default function SettingsModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in font-sans">
+    <ModalFrame titleId="settings-title" onClose={onClose}>
       <div className="w-full max-w-md bg-[#0e0e10] border border-[#242428] rounded-3xl shadow-2xl p-5 sm:p-6 relative max-h-[90dvh] overflow-y-auto">
         {/* Close Button */}
         <button
+          aria-label="Close settings dialog"
           onClick={onClose}
           className="absolute top-5 right-5 p-1.5 text-[#71717a] hover:text-white rounded-full hover:bg-[#18181b] border border-[#242428] transition cursor-pointer"
           title="Close"
@@ -62,7 +66,7 @@ export default function SettingsModal({
             <Settings className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-base font-headline font-bold text-white uppercase tracking-tight">
+            <h2 id="settings-title" className="text-base font-headline font-bold text-white uppercase tracking-tight">
               Pad Settings
             </h2>
             <p className="text-xs text-[#a1a1aa] font-sans">
@@ -86,11 +90,12 @@ export default function SettingsModal({
             <label className="relative inline-flex items-center cursor-pointer">
               <input
                 type="checkbox"
+                aria-label="Auto-save"
                 checked={autoSaveEnabled}
                 onChange={(e) => onAutoSaveEnabledChange(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-9 h-5 bg-[#242428] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#d71921]"></div>
+              <div className="w-9 h-5 bg-[#242428] peer-focus-visible:ring-2 peer-focus-visible:ring-white rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#d71921]"></div>
             </label>
           </div>
 
@@ -100,14 +105,15 @@ export default function SettingsModal({
               Auto-Delete Pad
             </div>
             <div className="text-[11px] text-[#a1a1aa] font-sans mb-2.5">
-              Permanently removes pad after selected duration
+              {expiresAt ? `Expires ${new Date(expiresAt).toLocaleString()}` : 'Choose when this pad expires.'}
             </div>
             <div className="flex flex-wrap gap-1.5 font-mono text-xs">
               {TTL_OPTIONS.map((opt) => {
-                const isSelected = expiresInMinutes === opt.value;
+                const isSelected = opt.value === null ? !expiresAt : expiresInMinutes === opt.value;
                 return (
                   <button
                     key={opt.label}
+                    aria-pressed={isSelected}
                     type="button"
                     onClick={() => onExpiresChange(opt.value)}
                     className={`px-3 py-1.5 rounded-full border transition cursor-pointer text-xs ${
@@ -136,11 +142,12 @@ export default function SettingsModal({
             <label className="relative inline-flex items-center cursor-pointer">
               <input
                 type="checkbox"
+                aria-label="Delete after reading"
                 checked={burnAfterRead}
                 onChange={(e) => onBurnAfterReadChange(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-9 h-5 bg-[#242428] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#d71921]"></div>
+              <div className="w-9 h-5 bg-[#242428] peer-focus-visible:ring-2 peer-focus-visible:ring-white rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#d71921]"></div>
             </label>
           </div>
 
@@ -149,17 +156,17 @@ export default function SettingsModal({
             <details className="py-2.5 text-xs font-mono group">
               <summary className="flex items-center justify-between cursor-pointer text-[#a1a1aa] hover:text-white select-none py-1">
                 <span className="font-bold uppercase tracking-wider">Decoy Pad (Optional)</span>
-                <span className="text-[#71717a] group-open:rotate-90 transition-transform">▸</span>
+                <span className="text-[#71717a] group-open:rotate-90 transition-transform">â–¸</span>
               </summary>
               <div className="pt-3 space-y-3 font-sans">
                 <p className="text-[11px] text-[#71717a]">
                   If someone demands your password, entering this decoy password will open the fake note below instead.
                 </p>
                 <div>
-                  <label className="block text-[11px] font-mono text-[#a1a1aa] mb-1">
+                  <label htmlFor="decoy-password" className="block text-[11px] font-mono text-[#a1a1aa] mb-1">
                     Decoy Password
                   </label>
-                  <input
+                  <input id="decoy-password"
                     type="password"
                     value={decoyPassword || ''}
                     onChange={(e) => onDecoyPasswordChange(e.target.value)}
@@ -168,10 +175,10 @@ export default function SettingsModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-mono text-[#a1a1aa] mb-1">
+                  <label htmlFor="decoy-content" className="block text-[11px] font-mono text-[#a1a1aa] mb-1">
                     Decoy Content
                   </label>
-                  <textarea
+                  <textarea id="decoy-content"
                     rows={3}
                     value={decoyNoteContent || ''}
                     onChange={(e) => onDecoyNoteContentChange(e.target.value)}
@@ -195,6 +202,6 @@ export default function SettingsModal({
           </button>
         </div>
       </div>
-    </div>
+    </ModalFrame>
   );
 }

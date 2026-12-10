@@ -1,20 +1,52 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useCallback, useEffect, useState } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
-import { javascript } from '@codemirror/lang-javascript';
-import { python } from '@codemirror/lang-python';
-import { java } from '@codemirror/lang-java';
-import { rust } from '@codemirror/lang-rust';
-import { go } from '@codemirror/lang-go';
-import { markdown } from '@codemirror/lang-markdown';
-import { html } from '@codemirror/lang-html';
-import { css } from '@codemirror/lang-css';
-import { json } from '@codemirror/lang-json';
-import { cpp } from '@codemirror/lang-cpp';
-import { sql } from '@codemirror/lang-sql';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { EditorView } from '@codemirror/view';
+import type { Extension } from '@codemirror/state';
+import { EditorView, ViewUpdate } from '@codemirror/view';
+
+const languageLoaders: Record<string, () => Promise<Extension>> = {
+  go: () => import('@codemirror/lang-go').then(m => m.go()),
+  java: () => import('@codemirror/lang-java').then(m => m.java()),
+  rust: () => import('@codemirror/lang-rust').then(m => m.rust()),
+  sql: () => import('@codemirror/lang-sql').then(m => m.sql()),
+  json: () => import('@codemirror/lang-json').then(m => m.json()),
+  css: () => import('@codemirror/lang-css').then(m => m.css()),
+  html: () => import('@codemirror/lang-html').then(m => m.html()),
+  markdown: () => import('@codemirror/lang-markdown').then(m => m.markdown()),
+  python: () => import('@codemirror/lang-python').then(m => m.python()),
+  cpp: () => import('@codemirror/lang-cpp').then(m => m.cpp()),
+  javascript: () => import('@codemirror/lang-javascript').then(m => m.javascript({ jsx: true })),
+  typescript: () => import('@codemirror/lang-javascript').then(m => m.javascript({ jsx: true, typescript: true })),
+};
+
+const editorSetup = {
+  lineNumbers: true,
+  highlightActiveLineGutter: true,
+  highlightSpecialChars: true,
+  history: true,
+  foldGutter: true,
+  drawSelection: true,
+  dropCursor: true,
+  allowMultipleSelections: true,
+  indentOnInput: true,
+  syntaxHighlighting: true,
+  bracketMatching: true,
+  closeBrackets: true,
+  autocompletion: true,
+  rectangularSelection: true,
+  crosshairCursor: true,
+  highlightActiveLine: true,
+  highlightSelectionMatches: true,
+  closeBracketsKeymap: true,
+  defaultKeymap: true,
+  searchKeymap: true,
+  historyKeymap: true,
+  foldKeymap: true,
+  completionKeymap: true,
+  lintKeymap: true,
+};
 
 interface CodeEditorProps {
   value: string;
@@ -24,22 +56,6 @@ interface CodeEditorProps {
   onCursorChange?: (line: number, col: number) => void;
 }
 
-export const SUPPORTED_LANGUAGES = [
-  { id: 'text', name: 'Plain Text' },
-  { id: 'markdown', name: 'Markdown' },
-  { id: 'java', name: 'Java' },
-  { id: 'javascript', name: 'JavaScript' },
-  { id: 'typescript', name: 'TypeScript' },
-  { id: 'python', name: 'Python' },
-  { id: 'cpp', name: 'C++' },
-  { id: 'rust', name: 'Rust' },
-  { id: 'go', name: 'Go' },
-  { id: 'json', name: 'JSON' },
-  { id: 'html', name: 'HTML' },
-  { id: 'css', name: 'CSS' },
-  { id: 'sql', name: 'SQL' },
-];
-
 export default function CodeEditor({
   value,
   onChange,
@@ -47,51 +63,25 @@ export default function CodeEditor({
   isDark,
   onCursorChange,
 }: CodeEditorProps) {
+  const [syntax, setSyntax] = useState<{ language: string; extension: Extension } | null>(null);
+  useEffect(() => {
+    let active = true;
+    languageLoaders[language]?.().then(extension => {
+      if (active) setSyntax({ language, extension });
+    }).catch(() => { /* Plain text editing stays available offline. */ });
+    return () => { active = false; };
+  }, [language]);
+
+  const updateCursor = useCallback((update: ViewUpdate) => {
+    if (!onCursorChange || !(update.selectionSet || update.docChanged)) return;
+    const head = update.state.selection.main.head;
+    const line = update.state.doc.lineAt(head);
+    onCursorChange(line.number, head - line.from + 1);
+  }, [onCursorChange]);
+
   const extensions = useMemo(() => {
-    const list = [];
-
-    // Language extension
-    switch (language.toLowerCase()) {
-      case 'java':
-        list.push(java());
-        break;
-      case 'javascript':
-        list.push(javascript({ jsx: true }));
-        break;
-      case 'typescript':
-        list.push(javascript({ jsx: true, typescript: true }));
-        break;
-      case 'python':
-        list.push(python());
-        break;
-      case 'rust':
-        list.push(rust());
-        break;
-      case 'go':
-        list.push(go());
-        break;
-      case 'markdown':
-        list.push(markdown());
-        break;
-      case 'html':
-        list.push(html());
-        break;
-      case 'css':
-        list.push(css());
-        break;
-      case 'json':
-        list.push(json());
-        break;
-      case 'cpp':
-        list.push(cpp());
-        break;
-      case 'sql':
-        list.push(sql());
-        break;
-      default:
-        break;
-    }
-
+    const list: Extension[] = [EditorView.contentAttributes.of({ 'aria-label': 'Pad editor' })];
+    if (syntax?.language === language) list.push(syntax.extension);
     // High contrast theme overrides for 100% visible text in dark and light modes
     const contrastTheme = EditorView.theme(
       isDark
@@ -171,7 +161,7 @@ export default function CodeEditor({
     list.push(EditorView.lineWrapping);
 
     return list;
-  }, [language, isDark]);
+  }, [language, syntax, isDark]);
 
   return (
     <div
@@ -185,41 +175,10 @@ export default function CodeEditor({
         theme={isDark ? 'dark' : 'light'}
         extensions={extensions}
         onChange={onChange}
-        onUpdate={(viewUpdate) => {
-          if (onCursorChange && viewUpdate.state.selection.main) {
-            const head = viewUpdate.state.selection.main.head;
-            const line = viewUpdate.state.doc.lineAt(head);
-            const col = head - line.from + 1;
-            onCursorChange(line.number, col);
-          }
-        }}
+        onUpdate={updateCursor}
+        indentWithTab={false}
         className="h-full font-mono text-[13.5px] leading-relaxed select-text"
-        basicSetup={{
-          lineNumbers: true,
-          highlightActiveLineGutter: true,
-          highlightSpecialChars: true,
-          history: true,
-          foldGutter: true,
-          drawSelection: true,
-          dropCursor: true,
-          allowMultipleSelections: true,
-          indentOnInput: true,
-          syntaxHighlighting: true,
-          bracketMatching: true,
-          closeBrackets: true,
-          autocompletion: true,
-          rectangularSelection: true,
-          crosshairCursor: true,
-          highlightActiveLine: true,
-          highlightSelectionMatches: true,
-          closeBracketsKeymap: true,
-          defaultKeymap: true,
-          searchKeymap: true,
-          historyKeymap: true,
-          foldKeymap: true,
-          completionKeymap: true,
-          lintKeymap: true,
-        }}
+        basicSetup={editorSetup}
       />
     </div>
   );

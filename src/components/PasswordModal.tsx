@@ -1,5 +1,6 @@
 'use client';
 
+import ModalFrame from './ModalFrame';
 import React, { useState, useEffect } from 'react';
 import { Lock, KeyRound, Eye, EyeOff, ShieldCheck, AlertCircle, ArrowRight } from 'lucide-react';
 
@@ -35,21 +36,14 @@ export default function PasswordModal({
 
   useEffect(() => {
     if (isOpen) {
+      setShowPassword(false);
       setPassword('');
       setConfirmPassword('');
       setError(null);
 
       if (slug) {
-        // e.g. "sateesh" -> "sateesh-42", "sateesh-1" -> "sateesh-2"
-        const match = slug.match(/^(.*?)-?(\d+)$/);
-        if (match) {
-          const prefix = match[1];
-          const nextNum = parseInt(match[2], 10) + 1;
-          setAlternativeSlug(`${prefix}-${nextNum}`);
-        } else {
-          const randomNum = Math.floor(Math.random() * 90) + 10;
-          setAlternativeSlug(`${slug}-${randomNum}`);
-        }
+        const suffix = crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
+        setAlternativeSlug(slug.slice(0, 63 - suffix.length) + '-' + suffix);
       }
     }
   }, [isOpen, slug]);
@@ -101,7 +95,7 @@ export default function PasswordModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in font-sans">
+    <ModalFrame titleId="password-title" onClose={onClose}>
       <div className="w-full max-w-md bg-[#0e0e10] border border-[#242428] rounded-3xl shadow-2xl p-5 sm:p-7 relative max-h-[90dvh] overflow-y-auto">
         {/* Status Strip */}
         <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-[#242428] text-xs font-mono text-[#a1a1aa]">
@@ -119,7 +113,7 @@ export default function PasswordModal({
             {isInitialSetup ? <KeyRound className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
           </div>
           <div>
-            <h2 className="text-base sm:text-lg font-headline font-bold text-white uppercase tracking-tight">
+            <h2 id="password-title" className="text-base sm:text-lg font-headline font-bold text-white uppercase tracking-tight">
               {title}
             </h2>
             <p className="text-xs text-[#a1a1aa] font-sans leading-relaxed">{description}</p>
@@ -128,13 +122,14 @@ export default function PasswordModal({
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>
-            <label className="block text-xs font-mono tracking-wider text-[#a1a1aa] mb-1.5">
+            <label htmlFor="pad-password" className="block text-xs font-mono tracking-wider text-[#a1a1aa] mb-1.5">
               {isInitialSetup ? 'Choose Password' : 'Enter Password'}
             </label>
             <div className="relative">
-              <input
+              <input id="pad-password"
                 type={showPassword ? 'text' : 'password'}
                 autoFocus
+                autoComplete={isInitialSetup ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password..."
@@ -142,6 +137,7 @@ export default function PasswordModal({
               />
               <button
                 type="button"
+                aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#71717a] hover:text-white"
               >
@@ -167,11 +163,12 @@ export default function PasswordModal({
 
           {isInitialSetup && (
             <div>
-              <label className="block text-xs font-mono tracking-wider text-[#a1a1aa] mb-1.5">
+              <label htmlFor="confirm-password" className="block text-xs font-mono tracking-wider text-[#a1a1aa] mb-1.5">
                 Confirm Password
               </label>
-              <input
+              <input id="confirm-password"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter password..."
@@ -181,7 +178,7 @@ export default function PasswordModal({
           )}
 
           {error && (
-            <div className="flex items-center gap-2 p-3 bg-[#d71921]/10 border border-[#d71921]/40 text-[#ffb4ab] text-xs rounded-2xl font-sans">
+            <div role="alert" className="flex items-center gap-2 p-3 bg-[#d71921]/10 border border-[#d71921]/40 text-[#ffb4ab] text-xs rounded-2xl font-sans">
               <AlertCircle className="w-4 h-4 shrink-0 text-[#d71921]" />
               <span>{error}</span>
             </div>
@@ -232,7 +229,7 @@ export default function PasswordModal({
               <div className="flex items-center gap-2">
                 <span className="text-[#71717a] font-sans">Create:</span>
                 <span className="font-bold text-white group-hover:text-[#d71921] transition-colors">
-                  codedpad.com/{alternativeSlug}
+                  /{alternativeSlug}
                 </span>
               </div>
               <div className="flex items-center gap-1 text-[11px] text-[#a1a1aa] group-hover:text-white font-sans font-medium">
@@ -251,6 +248,6 @@ export default function PasswordModal({
           <span>Private</span>
         </div>
       </div>
-    </div>
+    </ModalFrame>
   );
 }

@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
-import CodeEditor from '@/components/CodeEditor';
-import MarkdownPreview from '@/components/MarkdownPreview';
+import dynamic from 'next/dynamic';
+const CodeEditor = dynamic(() => import('@/components/CodeEditor'), { ssr: false });
+const MarkdownPreview = dynamic(() => import('@/components/MarkdownPreview'));
 import PasswordModal from '@/components/PasswordModal';
 import SettingsModal from '@/components/SettingsModal';
 import ShareModal from '@/components/ShareModal';
@@ -17,9 +18,6 @@ import {
 } from '@/lib/crypto';
 import {
   Lock,
-  ShieldCheck,
-  Flame,
-  AlertTriangle,
   RefreshCw,
   Clock,
 } from 'lucide-react';
@@ -37,8 +35,12 @@ const DEFAULT_INITIAL_TABS: PadTab[] = [
 
 export default function PadPage() {
   const params = useParams();
-  const router = useRouter();
   const slug = (params.slug as string)?.toLowerCase();
+  return <PadSession key={slug} slug={slug} />;
+}
+
+function PadSession({ slug }: { slug: string }) {
+  const router = useRouter();
 
   // Loading & Network State
   const [loading, setLoading] = useState(true);
@@ -59,7 +61,17 @@ export default function PadPage() {
   const [tabs, setTabs] = useState<PadTab[]>(DEFAULT_INITIAL_TABS);
   const [lastSavedTabs, setLastSavedTabs] = useState<PadTab[]>(DEFAULT_INITIAL_TABS);
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [settingsRevision, setSettingsRevision] = useState(0);
+  const [savedSettingsRevision, setSavedSettingsRevision] = useState(0);
+  const hasUnsavedChanges = tabs !== lastSavedTabs || settingsRevision !== savedSettingsRevision;
+  const savingRef = useRef(false);
+  const [saveError, setSaveError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const initialRead = useRef<Promise<{
+    exists: boolean; encryptedContent: string; version: number; burnAfterRead: boolean; expiresAt: number | null;
+  }> | null>(null);
+  const [consumed, setConsumed] = useState(false);
 
   // Auto-Save State
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(true);
@@ -89,103 +101,63 @@ export default function PadPage() {
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
 
   // Ref to hold latest state for callbacks
-  const stateRef = useRef({
-    version,
-    password,
-    hasUnsavedChanges,
-    isUnlocked,
-    tabs,
-    activeTabId,
-    decoyPassword,
-    decoyContent,
-    slug,
-    padExists,
-    expiresInMinutes,
-    burnAfterRead,
-  });
-
-  useEffect(() => {
-    stateRef.current = {
-      version,
-      password,
-      hasUnsavedChanges,
-      isUnlocked,
-      tabs,
-      activeTabId,
-      decoyPassword,
-      decoyContent,
-      slug,
-      padExists,
-      expiresInMinutes,
-      burnAfterRead,
-    };
-  }, [
-    version,
-    password,
-    hasUnsavedChanges,
-    isUnlocked,
-    tabs,
-    activeTabId,
-    decoyPassword,
-    decoyContent,
-    slug,
-    padExists,
-    expiresInMinutes,
-    burnAfterRead,
-  ]);
-
+  const snapshot = {
+    version, password, hasUnsavedChanges, isUnlocked, tabs, activeTabId,
+    decoyPassword, decoyContent, slug, padExists, expiresAt, settingsRevision,
+    rawEncryptedJson, isDecoyActive, consumed, burnAfterRead,
+  };
+  const stateRef = useRef(snapshot);
+  React.useLayoutEffect(() => { stateRef.current = snapshot; });
+  const savedProtection = useRef({ burnAfterRead: false, expiresAt: null as number | null });
   // Synchronize Dark / Light Theme with document.documentElement and localStorage
   useEffect(() => {
-    const savedTheme = localStorage.getItem('codedpad_theme');
-    if (savedTheme) {
-      const dark = savedTheme === 'dark';
-      setIsDark(dark);
-      document.documentElement.classList.toggle('dark', dark);
-    } else {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      setIsDark(prefersDark);
-      document.documentElement.classList.toggle('dark', prefersDark);
-    }
-
-    const savedAutoSave = localStorage.getItem('codedpad_autosave');
-    if (savedAutoSave !== null) {
-      setAutoSaveEnabled(savedAutoSave === 'true');
-    }
+    let dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    try {
+      const savedTheme = localStorage.getItem('codedpad_theme');
+      if (savedTheme) dark = savedTheme === 'dark';
+      const autoSave = localStorage.getItem('codedpad_autosave');
+      if (autoSave !== null) setAutoSaveEnabled(autoSave === 'true');
+    } catch { /* Storage is optional in private sessions. */ }
+    setIsDark(dark);
+    document.documentElement.classList.toggle('dark', dark);
   }, []);
 
   const handleToggleTheme = () => {
-    setIsDark((prev) => {
-      const next = !prev;
-      document.documentElement.classList.toggle('dark', next);
-      localStorage.setItem('codedpad_theme', next ? 'dark' : 'light');
-      return next;
-    });
+    const dark = !isDark;
+    setIsDark(dark);
+    document.documentElement.classList.toggle('dark', dark);
+    try { localStorage.setItem('codedpad_theme', dark ? 'dark' : 'light'); } catch {}
   };
 
   const handleAutoSaveToggle = (enabled: boolean) => {
     setAutoSaveEnabled(enabled);
-    localStorage.setItem('codedpad_autosave', String(enabled));
+    try { localStorage.setItem('codedpad_autosave', String(enabled)); } catch {}
   };
 
   // Fetch Pad on mount
   useEffect(() => {
     if (!slug) return;
 
+    let mounted = true;
     async function fetchPad() {
       setLoading(true);
       try {
-        const res = await fetch(`/api/pad/${slug}`);
-        if (!res.ok) {
-          throw new Error('Failed to fetch pad');
-        }
-        const data = await res.json();
-
+        initialRead.current ??= fetch(`/api/pad/${slug}`, { cache: 'no-store' }).then(response => {
+          if (!response.ok) {
+            throw new Error(response.status === 400 ? 'This pad address is invalid.' : 'Could not load this pad. Check your connection and retry.');
+          }
+          return response.json();
+        });
+        const data = await initialRead.current;
+        if (!mounted || !data) return;
         if (data.exists) {
           setPadExists(true);
           setRawEncryptedJson(data.encryptedContent);
           setVersion(data.version);
+          savedProtection.current = { burnAfterRead: Boolean(data.burnAfterRead), expiresAt: data.expiresAt };
           setBurnAfterRead(Boolean(data.burnAfterRead));
           setExpiresAt(data.expiresAt);
+          setConsumed(Boolean(data.burnAfterRead));
           setIsUnlocked(false);
           setShowUnlockModal(true);
         } else {
@@ -196,23 +168,22 @@ export default function PadPage() {
           setLastSavedTabs(DEFAULT_INITIAL_TABS);
         }
       } catch (err) {
-        console.error('Fetch pad error:', err);
+        if (mounted) setLoadError(err instanceof Error ? err.message : 'Unable to load this pad.');
       } finally {
-        setLoading(false);
+        if (mounted) setLoading(false);
       }
     }
 
     fetchPad();
-  }, [slug]);
+    return () => { mounted = false; };
+  }, [slug, attempt]);
 
-  // Dirty state tracking
   useEffect(() => {
-    const isDifferent = JSON.stringify(tabs) !== JSON.stringify(lastSavedTabs);
-    setHasUnsavedChanges(isDifferent);
-    if (!isDifferent) {
-      firstUnsavedChangeTimeRef.current = null;
-    }
-  }, [tabs, lastSavedTabs]);
+    if (!hasUnsavedChanges) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasUnsavedChanges]);
 
   // Unlock existing pad
   const handleUnlock = async (pwd: string): Promise<boolean> => {
@@ -225,15 +196,13 @@ export default function PadPage() {
 
     setPassword(pwd);
     setTabs(result.data.tabs);
-    setLastSavedTabs(JSON.parse(JSON.stringify(result.data.tabs)));
-    if (result.data.activeTabId) {
-      setActiveTabId(result.data.activeTabId);
-    }
+    setLastSavedTabs(result.data.tabs);
+    setActiveTabId(result.data.tabs.find(t => t.id === result.data?.activeTabId)?.id ?? result.data.tabs[0]?.id);
     setIsUnlocked(true);
     setIsDecoyActive(Boolean(result.isDecoy));
     setShowUnlockModal(false);
 
-    if (burnAfterRead) {
+    if (consumed) {
       setStatusMessage('Warning: Burn-after-reading active! Note destroyed on server.');
     } else {
       setStatusMessage('Pad unlocked & decrypted successfully');
@@ -244,30 +213,48 @@ export default function PadPage() {
   };
 
   // Perform background sync when a remote update is detected
-  const performRemoteSync = useCallback(async (incomingVersion?: number) => {
+  const performRemoteSync = useCallback(async (incomingVersion?: number, discard = false) => {
+    const before = stateRef.current;
+    if (savingRef.current || !before.isUnlocked) return;
     try {
-      const res = await fetch(`/api/pad/${slug}`);
+      const res = await fetch(`/api/pad/${slug}${discard ? '' : '?sync=1'}`, { cache: 'no-store' });
+      if (res.status === 409 && incomingVersion) setRemoteUpdateAvailable(incomingVersion);
       if (!res.ok) return;
       const data = await res.json();
       if (!data.exists) return;
+      if (!discard && data.burnAfterRead) { setRemoteUpdateAvailable(data.version); return; }
 
       const currentPwd = stateRef.current.password;
       if (!currentPwd) return;
 
       const result = await decryptPad(data.encryptedContent, currentPwd, slug);
+      const latest = stateRef.current;
+      if (data.version <= latest.version || savingRef.current || !latest.isUnlocked) return;
+      if (latest.tabs !== before.tabs || latest.settingsRevision !== before.settingsRevision || (latest.hasUnsavedChanges && !discard)) {
+        setRemoteUpdateAvailable(data.version);
+        return;
+      }
       if (result.success && result.data) {
+        setExpiresAt(data.expiresAt);
+        setExpiresInMinutes(null);
+        setBurnAfterRead(Boolean(data.burnAfterRead));
+        setConsumed(Boolean(data.burnAfterRead));
+        setDecoyPassword('');
+        setDecoyContent('');
+        savedProtection.current = { burnAfterRead: Boolean(data.burnAfterRead), expiresAt: data.expiresAt };
+        setSavedSettingsRevision(latest.settingsRevision);
+        setSaveError('');
         setTabs(result.data.tabs);
-        setLastSavedTabs(JSON.parse(JSON.stringify(result.data.tabs)));
-        if (result.data.activeTabId) {
-          setActiveTabId(result.data.activeTabId);
-        }
+        setLastSavedTabs(result.data.tabs);
+        setActiveTabId(result.data.tabs.find(t => t.id === latest.activeTabId)?.id ?? result.data.tabs[0]?.id);
         setVersion(data.version);
         setRawEncryptedJson(data.encryptedContent);
         setRemoteUpdateAvailable(null);
-        setHasUnsavedChanges(false);
 
         setStatusMessage('Real-time sync completed');
         setTimeout(() => setStatusMessage(null), 4000);
+      } else {
+        setSaveError('Could not unlock the newer version. Export any local edits before reopening this pad.');
       }
     } catch (err) {
       console.error('Remote sync error:', err);
@@ -276,7 +263,21 @@ export default function PadPage() {
 
   // Real-Time Synchronization Listener (Server-Sent Events + Polling Fallback)
   useEffect(() => {
-    if (!slug) return;
+    if (!slug || !isUnlocked || !padExists || consumed) return;
+
+    let listening = true;
+    function handleNotice(info: { version?: number; exists?: boolean; burnAfterRead?: boolean }) {
+      const current = stateRef.current;
+      if (!listening || !current.isUnlocked || savingRef.current) return;
+      if (info.exists === false || info.version === 0) {
+        setConsumed(true);
+        setSaveError('This pad was deleted or expired. Export your open files to keep a copy.');
+        return;
+      }
+      if (!info.version || info.version <= current.version) return;
+      if (current.hasUnsavedChanges || info.burnAfterRead) setRemoteUpdateAvailable(info.version);
+      else void performRemoteSync(info.version);
+    }
 
     let eventSource: EventSource | null = null;
     let pollInterval: NodeJS.Timeout | null = null;
@@ -287,17 +288,7 @@ export default function PadPage() {
       eventSource.addEventListener('pad_update', (e: MessageEvent) => {
         try {
           const payload = JSON.parse(e.data);
-          const incomingVersion = Number(payload.version);
-          const currentVersion = stateRef.current.version;
-          const isCurrentlyUnlocked = stateRef.current.isUnlocked;
-
-          if (incomingVersion > currentVersion && isCurrentlyUnlocked) {
-            if (!stateRef.current.hasUnsavedChanges) {
-              performRemoteSync(incomingVersion);
-            } else {
-              setRemoteUpdateAvailable(incomingVersion);
-            }
-          }
+          handleNotice(payload);
         } catch (err) {
           console.error('Failed to parse SSE pad_update:', err);
         }
@@ -307,19 +298,16 @@ export default function PadPage() {
     }
 
     // Polling fallback every 4 seconds
+    let lastPoll = 0;
     pollInterval = setInterval(async () => {
-      if (!stateRef.current.isUnlocked) return;
+      if (document.hidden || !stateRef.current.isUnlocked) return;
+      if (eventSource?.readyState === EventSource.OPEN && Date.now() - lastPoll < 30000) return;
+      lastPoll = Date.now();
       try {
         const res = await fetch(`/api/pad/${slug}?versionOnly=1`);
         if (res.ok) {
           const info = await res.json();
-          if (info.exists && info.version > stateRef.current.version) {
-            if (!stateRef.current.hasUnsavedChanges) {
-              performRemoteSync(info.version);
-            } else {
-              setRemoteUpdateAvailable(info.version);
-            }
-          }
+          handleNotice(info);
         }
       } catch {
         // Network silent catch
@@ -327,6 +315,7 @@ export default function PadPage() {
     }, 4000);
 
     return () => {
+      listening = false;
       if (eventSource) {
         eventSource.close();
       }
@@ -334,29 +323,38 @@ export default function PadPage() {
         clearInterval(pollInterval);
       }
     };
-  }, [slug, performRemoteSync]);
+  }, [slug, performRemoteSync, isUnlocked, padExists, consumed]);
 
   // Save Pad handler
-  const handleSave = useCallback(async (isSilent = false) => {
+  const handleSave = useCallback(async (isSilent = false, newPassword?: string) => {
     const current = stateRef.current;
-    if (!current.password) {
+    if (savingRef.current || !current.isUnlocked) return false;
+    if (current.consumed || current.isDecoyActive) {
+      setSaveError('This session is read-only. Export your notes to keep a copy.');
+      return false;
+    }
+    const encryptionPassword = newPassword ?? current.password;
+    if (!encryptionPassword) {
       if (!isSilent) {
         setShowPasswordSetupModal(true);
       }
       return;
     }
 
+    savingRef.current = true;
+    setSaveError('');
     setSaving(true);
 
     try {
-      let expiryTimestamp: number | null = null;
-      if (current.expiresInMinutes) {
-        expiryTimestamp = Date.now() + current.expiresInMinutes * 60 * 1000;
-      }
-
       // Build decoy payload if configured
       let decoyPayload: DecryptedPadData | undefined = undefined;
-      if (current.decoyPassword && current.decoyContent) {
+      if (current.decoyPassword && current.decoyPassword === encryptionPassword) {
+        throw new Error('Choose different passwords for the pad and the decoy.');
+      }
+      if (current.decoyContent && !current.decoyPassword) {
+        throw new Error('Set a decoy password to save the decoy note.');
+      }
+      if (current.decoyPassword) {
         decoyPayload = {
           tabs: [
             {
@@ -372,25 +370,28 @@ export default function PadPage() {
       // Check text limit (500,000 characters)
       const totalChars = current.tabs.reduce((acc, tab) => acc + (tab.content?.length || 0), 0);
       if (totalChars > MAX_PAD_CHARS) {
-        setStatusMessage('Pad limit reached (500,000 characters maximum)');
-        setTimeout(() => setStatusMessage(null), 4000);
-        return;
+        throw new Error('Pad limit reached (500,000 characters maximum).');
       }
 
       // 1. Client-Side Encryption
-      const encryptedPackage = await encryptPad({
+      let encryptedPackage = await encryptPad({
         data: {
           tabs: current.tabs,
           activeTabId: current.activeTabId,
         },
-        primaryPassword: current.password,
+        primaryPassword: encryptionPassword,
         decoyPassword: current.decoyPassword || undefined,
         decoyData: decoyPayload,
         slug: current.slug,
       });
 
       // 2. Compute Authorization Proof
-      const authProof = await computeAuthProof(current.password, current.slug);
+      if (!decoyPayload && current.rawEncryptedJson) {
+        const previousSlot = JSON.parse(current.rawEncryptedJson).slotB;
+        if (previousSlot) encryptedPackage = JSON.stringify({ ...JSON.parse(encryptedPackage), slotB: previousSlot });
+      }
+      const authProof = await computeAuthProof(current.password || encryptionPassword, current.slug);
+      const nextAuthProof = current.password && newPassword ? await computeAuthProof(newPassword, current.slug) : undefined;
 
       // 3. Transmit to server
       const res = await fetch(`/api/pad/${current.slug}`, {
@@ -399,8 +400,9 @@ export default function PadPage() {
         body: JSON.stringify({
           encryptedContent: encryptedPackage,
           authProof,
-          expectedVersion: current.padExists ? current.version : 1,
-          expiresAt: expiryTimestamp,
+          nextAuthProof,
+          expectedVersion: current.padExists ? current.version : 0,
+          expiresAt: current.expiresAt,
           burnAfterRead: current.burnAfterRead,
         }),
       });
@@ -414,8 +416,10 @@ export default function PadPage() {
       setPadExists(true);
       setRawEncryptedJson(encryptedPackage);
       setVersion(responseData.version);
-      setLastSavedTabs(JSON.parse(JSON.stringify(current.tabs)));
-      setHasUnsavedChanges(false);
+      savedProtection.current = { burnAfterRead: current.burnAfterRead, expiresAt: current.expiresAt };
+      setLastSavedTabs(current.tabs);
+      setSavedSettingsRevision(current.settingsRevision);
+      setPassword(encryptionPassword);
       setRemoteUpdateAvailable(null);
       firstUnsavedChangeTimeRef.current = null;
 
@@ -427,19 +431,21 @@ export default function PadPage() {
         setStatusMessage('Saved');
         setTimeout(() => setStatusMessage(null), 3000);
       }
-    } catch (err: any) {
-      console.error('Save error:', err);
-      if (!isSilent) {
-        alert('Save Error: ' + (err.message || 'Unable to save pad'));
-      }
+      return true;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to save pad.';
+      setSaveError(message);
+      if (newPassword) throw new Error(message);
+      return false;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }, []);
 
   // Smart Auto-Save Mechanism
   useEffect(() => {
-    if (!autoSaveEnabled || !password || !isUnlocked || !hasUnsavedChanges || saving) {
+    if (!autoSaveEnabled || !password || !isUnlocked || !hasUnsavedChanges || saving || saveError || consumed || isDecoyActive || remoteUpdateAvailable) {
       if (autoSaveTimerRef.current) {
         clearTimeout(autoSaveTimerRef.current);
         autoSaveTimerRef.current = null;
@@ -451,42 +457,19 @@ export default function PadPage() {
       firstUnsavedChangeTimeRef.current = Date.now();
     }
 
-    if (autoSaveMode === 'smart') {
-      const timeSinceFirstChange = Date.now() - (firstUnsavedChangeTimeRef.current || Date.now());
-      // Max wait safety ceiling: if user has been typing without pausing for 30 seconds, save anyway!
-      if (timeSinceFirstChange >= 30000) {
-        handleSave(true);
-        return;
-      }
-
-      // Debounce: save 2.5 seconds after user pauses typing
-      if (autoSaveTimerRef.current) {
-        clearTimeout(autoSaveTimerRef.current);
-      }
-      autoSaveTimerRef.current = setTimeout(() => {
-        handleSave(true);
-      }, 2500);
-    } else {
-      // Fixed 30s interval mode
-      if (!autoSaveTimerRef.current) {
-        autoSaveTimerRef.current = setTimeout(() => {
-          handleSave(true);
-        }, 30000);
-      }
-    }
-
+    const remaining = Math.max(0, firstUnsavedChangeTimeRef.current + 30000 - Date.now());
+    const delay = autoSaveMode === 'smart' ? Math.min(2500, remaining) : remaining;
+    autoSaveTimerRef.current = setTimeout(() => { void handleSave(true); }, delay);
     return () => {
-      if (autoSaveTimerRef.current) {
-        clearTimeout(autoSaveTimerRef.current);
-      }
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     };
-  }, [tabs, hasUnsavedChanges, autoSaveEnabled, autoSaveMode, password, isUnlocked, saving, handleSave]);
+  }, [tabs, settingsRevision, hasUnsavedChanges, autoSaveEnabled, autoSaveMode, password, isUnlocked, saving, saveError, consumed, isDecoyActive, remoteUpdateAvailable, handleSave]);
 
   // Save on tab blur or window minimize
   useEffect(() => {
     const handleBlur = () => {
       if (
-        autoSaveEnabled &&
+        autoSaveEnabled && !remoteUpdateAvailable && !saveError && !consumed && !isDecoyActive &&
         stateRef.current.hasUnsavedChanges &&
         stateRef.current.password &&
         stateRef.current.isUnlocked
@@ -507,27 +490,39 @@ export default function PadPage() {
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [autoSaveEnabled, handleSave]);
+  }, [autoSaveEnabled, handleSave, remoteUpdateAvailable, saveError, consumed, isDecoyActive]);
 
   // Initial Password Set
   const handlePasswordSet = async (newPassword: string): Promise<boolean> => {
-    setPassword(newPassword);
-    setShowPasswordSetupModal(false);
-    setTimeout(() => {
-      handleSave(false);
-    }, 100);
-    return true;
+    const saved = await handleSave(false, newPassword);
+    if (saved) setShowPasswordSetupModal(false);
+    return Boolean(saved);
   };
 
   // Lock Pad Session
-  const handleLock = () => {
+  const handleLock = useCallback(() => {
+    if (savingRef.current) return;
+    if (!password || !rawEncryptedJson) { setShowPasswordSetupModal(true); return; }
+    if (hasUnsavedChanges && !window.confirm('Discard unsaved changes and lock this pad?')) return;
+    setTabs(DEFAULT_INITIAL_TABS);
+    setLastSavedTabs(DEFAULT_INITIAL_TABS);
+    setDecoyPassword('');
+    setDecoyContent('');
+    setSettingsRevision(savedSettingsRevision);
+    setBurnAfterRead(savedProtection.current.burnAfterRead);
+    setExpiresAt(savedProtection.current.expiresAt);
+    setExpiresInMinutes(null);
+    setSaveError('');
+    setRemoteUpdateAvailable(null);
+    setActiveTabId('tab-1');
     setPassword('');
     setIsUnlocked(false);
     setShowUnlockModal(true);
-  };
+  }, [password, rawEncryptedJson, hasUnsavedChanges, savedSettingsRevision]);
 
   // Logout and Exit
   const handleLogout = () => {
+    if (savingRef.current || (hasUnsavedChanges && !window.confirm('Leave this pad and discard unsaved changes?'))) return;
     setPassword('');
     setIsUnlocked(false);
     try {
@@ -555,11 +550,11 @@ export default function PadPage() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isUnlocked, handleSave]);
+  }, [isUnlocked, handleSave, handleLock]);
 
   // Tab Operations
   const handleAddTab = () => {
-    const newId = 'tab-' + (tabs.length + 1);
+    const newId = crypto.randomUUID();
     const newTab: PadTab = {
       id: newId,
       title: `file-${tabs.length + 1}.txt`,
@@ -572,6 +567,7 @@ export default function PadPage() {
 
   const handleCloseTab = (id: string) => {
     if (tabs.length <= 1) return;
+    if (tabs.find(t => t.id === id)?.content && !window.confirm('Delete this file from the pad?')) return;
     const filtered = tabs.filter((t) => t.id !== id);
     setTabs(filtered);
     if (activeTabId === id) {
@@ -587,15 +583,19 @@ export default function PadPage() {
     setTabs(tabs.map((t) => (t.id === id ? { ...t, language: lang } : t)));
   };
 
-  const handleContentChange = (val: string) => {
-    setTabs(tabs.map((t) => (t.id === activeTabId ? { ...t, content: val } : t)));
-  };
+  const handleContentChange = useCallback((val: string) => {
+    setTabs(previous => previous.map(t => t.id === activeTabId && t.content !== val ? { ...t, content: val } : t));
+  }, [activeTabId]);
+  const handleCursorChange = useCallback((line: number, col: number) => {
+    setCursorPos(previous => previous.line === line && previous.col === col ? previous : { line, col });
+  }, []);
 
   // Statistics
   const currentContent = activeTab?.content || '';
-  const wordCount = currentContent.trim() ? currentContent.trim().split(/\s+/).length : 0;
+  const previewContent = useDeferredValue(currentContent);
+  const wordCount = useMemo(() => previewContent.match(/\S+/g)?.length ?? 0, [previewContent]);
   const charCount = currentContent.length;
-  const lineCount = currentContent.split('\n').length;
+  const lineCount = useMemo(() => previewContent.split('\n').length, [previewContent]);
 
   return (
     <div
@@ -641,16 +641,16 @@ export default function PadPage() {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => performRemoteSync(remoteUpdateAvailable)}
+              onClick={() => performRemoteSync(remoteUpdateAvailable, true)}
               className="px-3 py-1 bg-neutral-900 text-white rounded-lg text-xs font-bold hover:bg-neutral-800 transition"
             >
-              Sync Latest Changes
+              Replace with latest
             </button>
             <button
               onClick={() => setRemoteUpdateAvailable(null)}
               className="px-2 py-1 text-neutral-800 hover:text-black transition"
             >
-              Keep My Version
+              Dismiss
             </button>
           </div>
         </div>
@@ -683,6 +683,11 @@ export default function PadPage() {
               <span className="text-xs font-mono text-[#a1a1aa]">Loading pad...</span>
             </div>
           </div>
+        ) : loadError ? (
+          <div className="m-auto text-center p-6">
+            <p role="alert">{loadError}</p>
+            <button className="mt-4 underline" onClick={() => { initialRead.current = null; setLoadError(''); setAttempt(n => n + 1); }}>Retry loading</button>
+          </div>
         ) : !isUnlocked ? (
           /* Locked Pad Overlay Screen */
           <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-[#0e0e10]">
@@ -713,30 +718,35 @@ export default function PadPage() {
               }`}
             >
               <CodeEditor
+                key={activeTab?.id}
                 value={activeTab?.content || ''}
                 onChange={handleContentChange}
                 language={activeTab?.language || 'text'}
                 isDark={isDark}
-                onCursorChange={(line, col) => setCursorPos({ line, col })}
+                onCursorChange={handleCursorChange}
               />
             </div>
 
             {/* Live Markdown Split Preview */}
             {isSplitView && activeTab?.language === 'markdown' && (
               <div className="h-1/2 md:h-full md:w-1/2 overflow-hidden min-w-0 min-h-0">
-                <MarkdownPreview content={activeTab?.content || ''} isDark={isDark} />
+                <MarkdownPreview content={previewContent} isDark={isDark} />
               </div>
             )}
           </div>
         )}
       </div>
 
+      {saveError && <div role="alert" className="flex items-center justify-between gap-3 bg-amber-100 px-4 py-2 text-sm text-amber-950">
+        <span>{saveError}</span>
+        {isUnlocked && !consumed && !isDecoyActive && <button className="underline font-semibold" onClick={() => handleSave(false)}>Retry save</button>}
+      </div>}
       {/* Status Bar Footer */}
       <footer className="h-7 border-t border-[#242428] bg-black px-3 sm:px-4 flex items-center justify-between text-[11px] font-mono text-[#71717a] select-none shrink-0 overflow-hidden">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 truncate">
           <span className="flex items-center gap-1.5 text-white font-medium shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-[#d71921]" />
-            Protected
+            {password || padExists ? 'Protected' : 'Local draft'}
           </span>
 
           <span className="text-[#38383e] hidden xs:inline">|</span>
@@ -746,6 +756,7 @@ export default function PadPage() {
             <button
               onClick={() => setShowPasswordSetupModal(true)}
               className="flex items-center gap-1 text-amber-400 hover:text-amber-300 font-medium transition cursor-pointer truncate"
+              disabled={!isUnlocked}
               title="Click to set password and enable auto-save"
             >
               <Clock className="w-3 h-3 text-amber-400 shrink-0" />
@@ -760,7 +771,7 @@ export default function PadPage() {
           )}
 
           {statusMessage && (
-            <span className="text-white font-mono font-medium animate-pulse ml-2 px-1.5 py-0.5 bg-[#d71921] rounded text-[10px] shrink-0">
+            <span role="status" className="text-white font-mono font-medium ml-2 px-1.5 py-0.5 bg-[#d71921] rounded text-[10px] shrink-0">
               {statusMessage}
             </span>
           )}
@@ -807,18 +818,19 @@ export default function PadPage() {
       <SettingsModal
         isOpen={showSettingsModal}
         onClose={() => setShowSettingsModal(false)}
+        expiresAt={expiresAt}
         expiresInMinutes={expiresInMinutes}
-        onExpiresChange={setExpiresInMinutes}
+        onExpiresChange={minutes => { setExpiresInMinutes(minutes); setExpiresAt(minutes ? Date.now() + minutes * 60000 : null); setSettingsRevision(n => n + 1); }}
         burnAfterRead={burnAfterRead}
-        onBurnAfterReadChange={setBurnAfterRead}
+        onBurnAfterReadChange={value => { setBurnAfterRead(value); setSettingsRevision(n => n + 1); }}
         autoSaveEnabled={autoSaveEnabled}
         onAutoSaveEnabledChange={handleAutoSaveToggle}
         autoSaveMode={autoSaveMode}
         onAutoSaveModeChange={setAutoSaveMode}
         decoyPassword={decoyPassword}
-        onDecoyPasswordChange={setDecoyPassword}
+        onDecoyPasswordChange={value => { setDecoyPassword(value); setSettingsRevision(n => n + 1); }}
         decoyNoteContent={decoyContent}
-        onDecoyNoteContentChange={setDecoyContent}
+        onDecoyNoteContentChange={value => { setDecoyContent(value); setSettingsRevision(n => n + 1); }}
       />
 
       {/* Share & Export Modal */}

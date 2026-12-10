@@ -30,10 +30,10 @@ export interface EncryptedPackage {
 
 // Helpers for buffer <-> base64 conversion
 export function bufferToBase64(buffer: ArrayBuffer | Uint8Array): string {
-  const bytes = new Uint8Array(buffer);
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.byteLength; i += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   }
   return btoa(binary);
 }
@@ -181,12 +181,10 @@ export async function encryptPad({
   decoyData?: DecryptedPadData;
   slug: string;
 }): Promise<string> {
-  const slotA = await encryptSlot(data, primaryPassword, slug);
-
-  let slotB: EncryptedSlot | undefined = undefined;
-  if (decoyPassword && decoyData) {
-    slotB = await encryptSlot(decoyData, decoyPassword, slug);
-  }
+  const [slotA, slotB] = await Promise.all([
+    encryptSlot(data, primaryPassword, slug),
+    decoyPassword && decoyData ? encryptSlot(decoyData, decoyPassword, slug) : undefined,
+  ]);
 
   const pkg: EncryptedPackage = {
     format: 'codedpad-v2',

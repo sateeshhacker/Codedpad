@@ -20,7 +20,7 @@ import {
   MoreVertical,
 } from 'lucide-react';
 import { PadTab } from '@/lib/crypto';
-import { SUPPORTED_LANGUAGES } from './CodeEditor';
+import { SUPPORTED_LANGUAGES } from '@/lib/languages';
 
 interface NavbarProps {
   slug: string;
@@ -89,6 +89,12 @@ export default function Navbar({
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         <Link
           href="/"
+          onClick={event => {
+            if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+              event.preventDefault();
+              onLogout();
+            }
+          }}
           className="flex items-center gap-1.5 text-white font-headline font-bold text-sm tracking-wider hover:opacity-85 transition shrink-0"
           title="Return to Home"
         >
@@ -108,7 +114,7 @@ export default function Navbar({
               <ShieldAlert className="w-2.5 h-2.5" />
               Decoy
             </span>
-          ) : !hasPassword ? (
+          ) : isUnlocked && !hasPassword ? (
             <button
               onClick={onOpenPasswordModal}
               className="flex items-center gap-1 text-[10px] text-amber-400 font-mono bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-0.5 rounded-full border border-amber-500/30 transition cursor-pointer shrink-0"
@@ -141,16 +147,6 @@ export default function Navbar({
             return (
               <div
                 key={tab.id}
-                onClick={() => {
-                  if (!isEditing) {
-                    onSelectTab(tab.id);
-                  }
-                }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setEditingTabId(tab.id);
-                  setEditTitle(tab.title);
-                }}
                 className={`group flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-mono cursor-pointer transition shrink-0 border select-none ${
                   isActive
                     ? 'bg-[#18181b] text-white border-[#d71921] shadow-xs'
@@ -163,6 +159,7 @@ export default function Navbar({
                 {isEditing ? (
                   <input
                     type="text"
+                    aria-label="Note title"
                     autoFocus
                     value={editTitle}
                     onClick={(e) => e.stopPropagation()}
@@ -186,9 +183,11 @@ export default function Navbar({
                     className="bg-black text-xs font-mono text-white border border-[#d71921] rounded px-1.5 py-0.5 outline-none w-20 sm:w-24"
                   />
                 ) : (
-                  <span className="truncate max-w-[80px] sm:max-w-[120px] font-mono text-xs text-white">
+                  <button type="button" aria-pressed={isActive} onClick={() => onSelectTab(tab.id)}
+                    onDoubleClick={() => { setEditingTabId(tab.id); setEditTitle(tab.title); }}
+                    className="truncate max-w-[80px] sm:max-w-[120px] font-mono text-xs text-white">
                     {tab.title}
-                  </span>
+                  </button>
                 )}
 
                 <span className="text-[10px] text-[#71717a] uppercase font-mono shrink-0 hidden xs:inline">
@@ -204,7 +203,7 @@ export default function Navbar({
                       setEditingTabId(tab.id);
                       setEditTitle(tab.title);
                     }}
-                    className="opacity-0 group-hover:opacity-100 hover:text-white text-[#71717a] p-0.5 rounded transition cursor-pointer"
+                    className="opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100 hover:text-white text-[#71717a] p-0.5 rounded transition cursor-pointer"
                     title="Rename note"
                   >
                     <Pencil className="w-2.5 h-2.5" />
@@ -218,7 +217,7 @@ export default function Navbar({
                       e.stopPropagation();
                       onCloseTab(tab.id);
                     }}
-                    className="opacity-0 group-hover:opacity-100 hover:text-[#d71921] text-[#71717a] p-0.5 rounded transition cursor-pointer"
+                    className="opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100 hover:text-[#d71921] text-[#71717a] p-0.5 rounded transition cursor-pointer"
                     title="Close note"
                   >
                     <X className="w-3 h-3" />
@@ -255,7 +254,7 @@ export default function Navbar({
               }
               className={`px-3 py-1.5 rounded-full text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 transition duration-150 active:scale-95 cursor-pointer shrink-0 ${
                 hasUnsavedChanges
-                  ? 'bg-white hover:bg-[#d71921] text-black hover:text-white animate-pulse'
+                  ? 'bg-white hover:bg-[#d71921] text-black hover:text-white'
                   : 'bg-[#131315] text-[#a1a1aa] hover:text-white border border-[#242428] hover:border-[#38383e]'
               }`}
             >
@@ -278,6 +277,7 @@ export default function Navbar({
             {/* Split Preview (visible on tablet & desktop if markdown) */}
             {activeTab?.language === 'markdown' && (
               <button
+                aria-pressed={isSplitView}
                 onClick={onToggleSplitView}
                 title="Toggle Markdown Preview"
                 className={`p-2 rounded-full text-xs font-medium flex items-center gap-1.5 transition border cursor-pointer shrink-0 ${
@@ -295,6 +295,7 @@ export default function Navbar({
               {/* Active Language Selector */}
               {activeTab && (
                 <select
+                  aria-label="Note language"
                   value={activeTab.language}
                   onChange={(e) => onChangeLanguage(activeTab.id, e.target.value)}
                   className="px-2.5 py-1 text-xs font-mono bg-[#131315] border border-[#242428] rounded-full text-[#e4e4e7] outline-none cursor-pointer hover:border-[#38383e]"
@@ -358,6 +359,7 @@ export default function Navbar({
             <div className="flex lg:hidden items-center">
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                aria-expanded={mobileMenuOpen}
                 title="Pad Menu"
                 className="p-2 text-[#a1a1aa] hover:text-white hover:bg-[#18181b] border border-[#242428] rounded-full transition cursor-pointer"
               >
@@ -398,6 +400,7 @@ export default function Navbar({
               <div className="px-3 py-2 flex items-center justify-between border-b border-[#242428]/60">
                 <span className="text-[#a1a1aa]">Language</span>
                 <select
+                  aria-label="Note language"
                   value={activeTab.language}
                   onChange={(e) => {
                     onChangeLanguage(activeTab.id, e.target.value);

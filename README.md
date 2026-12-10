@@ -2,7 +2,7 @@
 
 An enterprise-grade, client-side encrypted developer notepad and code editor cloned and upgraded from the **CodedPad / ProtectedText** architecture.
 
-Built with **Next.js 15 (App Router)**, **TypeScript**, **Tailwind CSS**, **CodeMirror 6**, and **Native Web Crypto API**.
+Built with **Next.js 16 (App Router)**, **TypeScript**, **Tailwind CSS**, **CodeMirror 6**, and **Native Web Crypto API**.
 
 ---
 
@@ -22,11 +22,10 @@ CodedPad operates on a **Strict Zero-Knowledge (ZK)** model:
    * Prevents replaying or transferring ciphertexts across different pad identifiers.
 4. **Plausible Deniability (Duress Decoy Vault):**
    * Support for a secondary **Decoy Password**.
-   * If an operator is coerced to disclose their password, typing the decoy password decrypts a secondary benign dummy note while leaving the primary secrets hidden and mathematically indistinguishable.
+   * If an operator is coerced to disclose their password, typing the decoy password decrypts a secondary benign dummy note while leaving the primary secrets hidden and encrypted in a separate slot. The encrypted package reveals whether a decoy slot exists.
 5. **Zero-Knowledge Optimistic Concurrency Control:**
-   * Server validates `initHashContent` before permitting writes:
-     $$\text{WriteProof} = \text{SHA512}(\text{Content} \mathbin{\Vert} \text{SHA512}(\text{Password})) + \text{Version}$$
-   * Prevents overwriting concurrent edits while proving authorization without the server ever holding plaintext or passwords.
+   * A save carries a password-derived authorization proof and the last observed version. The database checks both in a single transaction. The proof is reusable, so deploy over HTTPS and keep it out of logs.
+   * The first full content request consumes a burn-after-reading pad, even if the reader closes the browser before entering the password. Background version checks do not consume it.
 
 ---
 
@@ -41,11 +40,13 @@ CodedPad operates on a **Strict Zero-Knowledge (ZK)** model:
 | **Plausible Deniability** | ❌ No | ✅ **Duress Decoy Password** slot |
 | **Ephemeral Life** | Indefinite retention only | ✅ **Burn-After-Reading** & customizable TTL (1h, 24h, 7d, 30d) |
 | **Sharing & Export** | URL only | ✅ **Live Mobile QR Code Generator**, `.md` & encrypted `.codedpad.json` backup |
-| **Database** | Legacy server backend | High-performance **Persistent SQLite** (`node:sqlite`) |
+| **Database** | Legacy server backend | High-performance **Persistent SQLite** via libSQL (local file or Turso) |
 
 ---
 
 ## 🛠️ Quick Start
+
+Use Node.js 22.13 or later.
 
 ### 1. Install Dependencies
 ```bash

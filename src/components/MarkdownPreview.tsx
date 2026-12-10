@@ -9,7 +9,7 @@ interface MarkdownPreviewProps {
   isDark: boolean;
 }
 
-export default function MarkdownPreview({ content, isDark }: MarkdownPreviewProps) {
+function MarkdownPreview({ content, isDark }: MarkdownPreviewProps) {
   return (
     <div
       className={`h-full overflow-y-auto px-4 sm:px-6 md:px-8 py-4 sm:py-6 prose max-w-none transition-colors ${
@@ -55,3 +55,5 @@ export default function MarkdownPreview({ content, isDark }: MarkdownPreviewProp
     </div>
   );
 }
+
+export default React.memo(MarkdownPreview);

@@ -5,10 +5,10 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { slug: string } }
+  { params }: { params: Promise<{ slug: string }> }
 ) {
-  const slug = params.slug?.trim().toLowerCase();
-  if (!slug) {
+  const slug = (await params).slug?.trim().toLowerCase();
+  if (!slug || !/^[a-z0-9_-]{2,64}$/.test(slug)) {
     return new Response('Invalid slug', { status: 400 });
   }
 
@@ -16,6 +16,12 @@ export async function GET(
 
   let unsubscribe: (() => void) | null = null;
   let keepAliveTimer: NodeJS.Timeout | null = null;
+
+  function cleanup() {
+    unsubscribe?.();
+    if (keepAliveTimer) clearInterval(keepAliveTimer);
+    request.signal.removeEventListener('abort', cleanup);
+  }
 
   const stream = new ReadableStream({
     start(controller) {
@@ -29,7 +35,7 @@ export async function GET(
             encoder.encode(`event: pad_update\ndata: ${JSON.stringify(eventData)}\n\n`)
           );
         } catch (err) {
-          console.error('SSE enqueue error:', err);
+          cleanup();
         }
       });
 
@@ -38,18 +44,13 @@ export async function GET(
         try {
           controller.enqueue(encoder.encode(`: ping\n\n`));
         } catch {
-          if (keepAliveTimer) clearInterval(keepAliveTimer);
+          cleanup();
         }
       }, 15000);
+      request.signal.addEventListener('abort', cleanup, { once: true });
+      if (request.signal.aborted) cleanup();
     },
-    cancel() {
-      if (unsubscribe) {
-        unsubscribe();
-      }
-      if (keepAliveTimer) {
-        clearInterval(keepAliveTimer);
-      }
-    },
+    cancel: cleanup,
   });
 
   return new Response(stream, {
